@@ -1,9 +1,14 @@
 """API endpoints for the QBI calculator."""
 
 import logging
+from math import isfinite
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
 from app.rate_limit import limiter
@@ -12,7 +17,27 @@ from app.services.calculator import calculate, get_input_metadata, get_output_me
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter()
+
+class CalculatorRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                # Validation errors include the rejected input. JSON cannot
+                # encode NaN or infinity, even when reporting a rejected value.
+                errors = jsonable_encoder(
+                    exc.errors(),
+                    custom_encoder={float: lambda x: x if isfinite(x) else str(x)},
+                )
+                return JSONResponse(status_code=422, content={"detail": errors})
+
+        return handle
+
+
+router = APIRouter(route_class=CalculatorRoute)
 
 FilingStatus = Literal[
     "SINGLE", "JOINT", "SEPARATE", "HEAD_OF_HOUSEHOLD", "SURVIVING_SPOUSE"

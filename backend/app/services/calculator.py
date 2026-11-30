@@ -282,7 +282,6 @@ def calculate(inputs: dict) -> dict:
     """
     year = str(inputs.get("year", pe.DEFAULT_YEAR))
     filing_status = inputs.get("filing_status", "SINGLE")
-    state_code = inputs.get("state_code", "TX")  # Default to no-income-tax state
 
     # Build person-level inputs
     person_vars = {"age": {year: 40}}
@@ -294,10 +293,8 @@ def calculate(inputs: dict) -> dict:
             val = var_def["default"]
         person_vars[var_name] = {year: val}
 
-    # Build situation. Only JOINT gets a living spouse — a SURVIVING_SPOUSE
-    # files alone (their spouse died in a prior year) but still uses
-    # joint-level thresholds, which PolicyEngine applies from the explicit
-    # filing_status input below.
+    # Only JOINT gets a living spouse. PolicyEngine uses the explicit filing
+    # status below to look up the phase-out parameters for each filer.
     is_joint = filing_status == "JOINT"
     members = ["you", "spouse"] if is_joint else ["you"]
 
@@ -324,7 +321,9 @@ def calculate(inputs: dict) -> dict:
         "households": {
             "household": {
                 "members": members,
-                "state_code": {year: state_code},
+                # Use a fixed state for this federal calculation. PolicyEngine
+                # can otherwise infer state taxes and income from location.
+                "state_code": {year: "TX"},
             }
         },
         "marital_units": {},
