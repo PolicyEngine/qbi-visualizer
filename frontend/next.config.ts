@@ -8,6 +8,15 @@ import { BASE_PATH } from './src/config/site';
 const DEFAULT_PROD_API_TARGET =
   'https://policyengine--qbi-visualizer-backend-web.modal.run';
 
+const PUBLIC_URL = `https://www.policyengine.org${BASE_PATH}`;
+const directVisit = [
+  {
+    type: 'header' as const,
+    key: 'x-forwarded-host',
+    value: 'qbi-visualizer\\.vercel\\.app',
+  },
+];
+
 const nextConfig: NextConfig = {
   basePath: BASE_PATH,
   turbopack: {
@@ -43,6 +52,25 @@ const nextConfig: NextConfig = {
         source: '/robots.txt',
         destination: `${BASE_PATH}/robots.txt`,
         basePath: false,
+        permanent: true,
+      },
+      {
+        source: '/',
+        basePath: false,
+        has: directVisit,
+        destination: PUBLIC_URL,
+        permanent: true,
+      },
+      {
+        source: '/',
+        has: directVisit,
+        destination: PUBLIC_URL,
+        permanent: true,
+      },
+      {
+        source: '/:path*',
+        has: directVisit,
+        destination: `${PUBLIC_URL}/:path*`,
         permanent: true,
       },
     ];
