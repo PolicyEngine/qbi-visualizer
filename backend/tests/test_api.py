@@ -109,22 +109,24 @@ def _calc(**kwargs):
     return r.json()
 
 
-# $250k QBI sits between the 2025 SINGLE ($197,300) and JOINT ($394,600)
-# phase-out thresholds, so filing status visibly changes the result.
+# At $250k of self-employment income, pre-QBID taxable income crosses the
+# 2025 QBI threshold for single filers and qualifying surviving spouses.
 PHASE_OUT_STRADDLING_INCOME = 250_000
 
 QBID = "qualified_business_income_deduction"
 
 
+@pytest.mark.parametrize("year", [2024, 2025, 2026])
 @pytest.mark.parametrize(
     "filing_status",
     ["SINGLE", "JOINT", "SEPARATE", "HEAD_OF_HOUSEHOLD", "SURVIVING_SPOUSE"],
 )
-def test_qbi_calculate_simulation_applies_requested_filing_status(filing_status):
+def test_qbi_calculate_simulation_applies_requested_filing_status(filing_status, year):
     """The response echoes the *simulation's* filing_status output — it must
     match the request for every supported status (regression for the bug
     where HOH/SEPARATE computed as SINGLE and SURVIVING_SPOUSE as JOINT)."""
-    body = _calc(filing_status=filing_status, self_employment_income=50_000)
+    body = _calc(year=year, filing_status=filing_status, self_employment_income=50_000)
+    assert body["year"] == year
     assert body["filing_status"] == filing_status
     assert body["errors"] == {}
     assert body["outputs"][QBID] > 0
@@ -140,9 +142,7 @@ def test_qbi_calculate_phase_out_params_differ_single_vs_joint():
 
 
 def test_qbi_calculate_filing_status_changes_phase_out_outcome():
-    """Same income straddling the SINGLE threshold: JOINT and SURVIVING_SPOUSE
-    (no living spouse, joint-level thresholds) get the full deduction, SINGLE
-    gets a phased-out one."""
+    """The wage limit phases in for SINGLE and SURVIVING_SPOUSE filers."""
     single = _calc(
         filing_status="SINGLE",
         self_employment_income=PHASE_OUT_STRADDLING_INCOME,
@@ -155,13 +155,11 @@ def test_qbi_calculate_filing_status_changes_phase_out_outcome():
         filing_status="SURVIVING_SPOUSE",
         self_employment_income=PHASE_OUT_STRADDLING_INCOME,
     )
-    # Surviving spouse files alone but uses joint thresholds — with a
-    # no-income spouse, the joint result matches exactly.
-    assert surviving["outputs"][QBID] == joint["outputs"][QBID]
-    assert surviving["outputs"][QBID] > single["outputs"][QBID]
-    assert surviving["parameters"]["phase_out_start"] == (
-        joint["parameters"]["phase_out_start_joint"]
-    )
+    # The 2025 Form 8995 instructions use the single QBI threshold and
+    # phase-in range for all returns other than married filing jointly.
+    assert surviving["parameters"]["phase_out_start"] == 197_300
+    assert surviving["parameters"]["phase_out_length"] == 50_000
+    assert single["outputs"][QBID] < surviving["outputs"][QBID] < joint["outputs"][QBID]
 
 
 def test_qbi_calculate_negative_income_loss():
