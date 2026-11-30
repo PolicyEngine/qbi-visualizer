@@ -114,6 +114,9 @@ interface CalcResult {
 
 type Outputs = CalcResult['outputs'];
 
+const formatRate = (rate: number) =>
+  rate.toLocaleString('en-US', { style: 'percent', maximumFractionDigits: 2 });
+
 const num = (outputs: Outputs, name: string): number => {
   const v = outputs[name];
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
@@ -124,7 +127,6 @@ interface StageRow {
   label: string;
   formLine?: string; // e.g. "Form 8995 L10"
   value: number;
-  negative?: boolean; // Display with leading minus
   emphasis?: boolean; // Render as a final/result row
 }
 
@@ -137,56 +139,65 @@ interface Stage {
   rows: StageRow[];
 }
 
-function buildStages(outputs: Outputs): Stage[] {
+function getFormLines({ outputs, parameters, year }: CalcResult) {
   const nonSstb = num(outputs, 'qualified_business_income');
   const sstb = num(outputs, 'sstb_qualified_business_income');
   const totalQbi = nonSstb + sstb;
   const reitPtp = num(outputs, 'qualified_reit_and_ptp_income');
-  const seTax = num(outputs, 'self_employment_tax_ald_person');
-  const seHealth = num(outputs, 'self_employed_health_insurance_ald_person');
-  const sePension = num(outputs, 'self_employed_pension_contribution_ald_person');
   const qbidAmount = num(outputs, 'qbid_amount');
   const tiBefore = num(outputs, 'taxable_income_less_qbid');
   const netCapGain = num(outputs, 'adjusted_net_capital_gain');
 
-  // Form 8995 derived values
-  const qbiComponentMax = 0.20 * Math.max(0, totalQbi); // L5 if no caps
-  const reitPtpComponent = 0.20 * Math.max(0, reitPtp); // L9
-  const tiLessCapGain = Math.max(0, tiBefore - netCapGain); // L13
-  const incomeLimit = 0.20 * tiLessCapGain; // L14
-  const finalQbid = Math.min(qbidAmount, incomeLimit); // L15
+  const rate = parameters?.max_rate ?? 0.20;
+  const qbiComponentMax = rate * Math.max(0, totalQbi);
+  const reitPtpComponent = rate * Math.max(0, reitPtp);
+  const tiLessCapGain = Math.max(0, tiBefore - netCapGain);
+  const incomeLimit = rate * tiLessCapGain;
+  const limitedQbid = Math.min(qbidAmount, incomeLimit);
+  const finalQbid: number | undefined = outputs.qualified_business_income_deduction;
+  const minimumApplies =
+    year >= 2026 && finalQbid !== undefined && finalQbid - limitedQbid > 0.01;
+  const businessComponents = qbidAmount - reitPtpComponent;
+  const qbiAdjustment = businessComponents - qbiComponentMax;
 
-  // Detect whether wage caps or SSTB phase-out reduced qbid_amount below
-  // 20% × Total QBI (plus the REIT/PTP component, which has no cap).
-  const unconstrainedQbi = qbiComponentMax + reitPtpComponent;
-  const reductionFromCaps = Math.max(0, unconstrainedQbi - qbidAmount);
+  return {
+    nonSstb, sstb, totalQbi, reitPtp, qbidAmount, tiBefore, netCapGain, rate,
+    qbiComponentMax, reitPtpComponent, tiLessCapGain, incomeLimit, limitedQbid,
+    finalQbid, minimumApplies, businessComponents, qbiAdjustment,
+  };
+}
+
+function buildStages(result: CalcResult): Stage[] {
+  const { outputs } = result;
+  const {
+    nonSstb, sstb, totalQbi, reitPtp, qbidAmount, tiBefore, netCapGain, rate,
+    qbiComponentMax, reitPtpComponent, tiLessCapGain, incomeLimit, limitedQbid,
+    finalQbid, minimumApplies, qbiAdjustment,
+  } = getFormLines(result);
 
   return [
     {
       id: 'qbi-buildup',
       title: 'Qualified business income',
-      caption: 'Per-person QBI components after SE-tax / health / retirement allocations',
+      caption: 'QBI after allocable self-employment tax, health insurance and retirement deductions',
       total: totalQbi,
       totalLabel: 'Total QBI (L4)',
       rows: [
         { name: 'qualified_business_income', label: 'Non-SSTB QBI', formLine: 'Form 8995 L2 (non-SSTB)', value: nonSstb },
         { name: 'sstb_qualified_business_income', label: 'SSTB QBI', formLine: 'Form 8995-A Part I (SSTB)', value: sstb },
-        { name: 'self_employment_tax_ald_person', label: 'SE tax deduction (allocable)', value: seTax, negative: true },
-        { name: 'self_employed_health_insurance_ald_person', label: 'SE health insurance (allocable)', value: seHealth, negative: true },
-        { name: 'self_employed_pension_contribution_ald_person', label: 'SE retirement contribution (allocable)', value: sePension, negative: true },
       ],
     },
     {
       id: 'qbi-components',
       title: 'QBI components (Form 8995 L5 + L9)',
-      caption: '20% applied to Total QBI and to REIT/PTP income; per-business wage/UBIA caps and SSTB phase-out reduce the QBI side above the threshold (Form 8995-A Part II/III)',
+      caption: 'Business QBI may change with wage/UBIA limits, SSTB phase-out and loss netting',
       rows: [
-        { label: '20% × Total QBI (no limits)', formLine: 'Form 8995 L5', value: qbiComponentMax },
-        ...(reductionFromCaps > 0
-          ? [{ label: '− Wage/UBIA cap and SSTB phase-out (§199A(b)(2), (d)(3))', value: reductionFromCaps, negative: true } as StageRow]
+        { label: `${formatRate(rate)} × Total QBI (before adjustments)`, formLine: 'Form 8995 L5', value: qbiComponentMax },
+        ...(Math.abs(qbiAdjustment) >= 0.01
+          ? [{ label: 'Business QBI adjustment', value: qbiAdjustment }]
           : []),
         { name: 'qualified_reit_and_ptp_income', label: 'Qualified REIT/PTP income', formLine: 'Form 8995 L6', value: reitPtp },
-        { label: '20% × REIT/PTP = REIT/PTP component', formLine: 'Form 8995 L9', value: reitPtpComponent },
+        { label: `${formatRate(rate)} × positive REIT/PTP income`, formLine: 'Form 8995 L9', value: reitPtpComponent },
         { name: 'qbid_amount', label: 'QBI deduction before income limit', formLine: 'Form 8995 L10', value: qbidAmount, emphasis: true },
       ],
     },
@@ -198,8 +209,16 @@ function buildStages(outputs: Outputs): Stage[] {
         { name: 'taxable_income_less_qbid', label: 'Taxable income (before QBID)', formLine: 'Form 8995 L11', value: tiBefore },
         { name: 'adjusted_net_capital_gain', label: 'Net capital gain + qualified dividends', formLine: 'Form 8995 L12', value: netCapGain },
         { label: 'TI − net capital gain', formLine: 'Form 8995 L13', value: tiLessCapGain },
-        { label: '20% × (TI − net capital gain) = income limit', formLine: 'Form 8995 L14', value: incomeLimit },
-        { label: 'Final QBID = min(QBI deduction, income limit)', formLine: 'Form 8995 L15', value: finalQbid, emphasis: true },
+        { label: `${formatRate(rate)} × (TI − net capital gain) = income limit`, formLine: 'Form 8995 L14', value: incomeLimit },
+        ...(minimumApplies ? [{ label: 'QBID before minimum deduction', value: limitedQbid }] : []),
+        ...(finalQbid !== undefined
+          ? [{
+              label: minimumApplies ? 'Final QBID (§199A(i) minimum)' : 'Final QBID',
+              formLine: 'Form 8995 L15',
+              value: finalQbid,
+              emphasis: true,
+            }]
+          : []),
       ],
     },
     {
@@ -263,43 +282,20 @@ interface DiagramEdge {
   labelT?: number;
 }
 
-function BoxLineDiagram({
-  outputs,
-  inputs,
-  parameters,
-}: {
-  outputs: Outputs;
-  inputs: Record<string, any>;
-  parameters?: Record<string, number>;
-}) {
-  const nonSstb = num(outputs, 'qualified_business_income');
-  const sstb = num(outputs, 'sstb_qualified_business_income');
-  const totalQbi = nonSstb + sstb;
-  // REIT/PTP is a pure input passthrough — read it from inputs directly
-  // so the box reflects what the user typed without waiting for a
-  // calculation round-trip.
-  const reitPtp = toNumber(inputs['qualified_reit_and_ptp_income']);
-  const qbidAmount = num(outputs, 'qbid_amount');
-  const tiBefore = num(outputs, 'taxable_income_less_qbid');
-  const netCapGain = num(outputs, 'adjusted_net_capital_gain');
-
-  const qbiComponentMax = 0.20 * Math.max(0, totalQbi);
-  const reitPtpComponent = 0.20 * Math.max(0, reitPtp);
-  const tiLessCapGain = Math.max(0, tiBefore - netCapGain);
-  const incomeLimit = 0.20 * tiLessCapGain;
-  const finalQbid = Math.min(qbidAmount, incomeLimit);
-  const reitPtpComponentValue = reitPtpComponent;
-  const businessComponents = Math.max(0, qbidAmount - reitPtpComponentValue);
-  const reductionFromCaps = Math.max(0, qbiComponentMax - businessComponents);
-  // Treat sub-dollar deltas as floating-point noise rather than a real cap.
-  const meaningfulReduction = reductionFromCaps >= 1;
-  // Don't mark anything as binding when both candidates are zero.
-  const hasOutputs = qbidAmount > 0 || incomeLimit > 0;
+function BoxLineDiagram({ result, inputs }: { result: CalcResult; inputs: Record<string, unknown> }) {
+  const { parameters } = result;
+  const {
+    nonSstb, sstb, totalQbi, reitPtp, qbidAmount, tiBefore, netCapGain, rate,
+    qbiComponentMax, reitPtpComponent, tiLessCapGain, incomeLimit,
+    finalQbid, minimumApplies, businessComponents, qbiAdjustment,
+  } = getFormLines(result);
+  const meaningfulAdjustment = Math.abs(qbiAdjustment) >= 1;
+  const hasOutputs = !minimumApplies && (qbidAmount > 0 || incomeLimit > 0);
   const qbiDeductionBinds = hasOutputs && qbidAmount <= incomeLimit;
   const incomeLimitBinds = hasOutputs && !qbiDeductionBinds;
 
   // Build raw-input feeders aligned to Form 8995 Line 1 / Line 6 / Line 12.
-  // Only non-zero, qualified inputs render. Each feeder hangs above its
+  // Nonzero, qualified inputs render. Each feeder hangs above its
   // target QBI bucket and is connected by an arrow.
   type Feeder = { name: string; label: string; value: number; formLine: string };
   const isQualified = (name: string) =>
@@ -317,12 +313,12 @@ function BoxLineDiagram({
         { name: 'rental_income', label: 'Rental', formLine: 'L1' },
         { name: 'estate_income', label: 'Estate / trust', formLine: 'L1' },
       ]
-        .filter((f) => inputVal(f.name) > 0 && isQualified(f.name))
+        .filter((f) => inputVal(f.name) !== 0 && isQualified(f.name))
         .map((f) => ({ ...f, value: inputVal(f.name) }));
     }
     if (target === 'sstb') {
       return [{ name: 'sstb_self_employment_income', label: 'SSTB SE income', formLine: 'L1 (SSTB)' }]
-        .filter((f) => inputVal(f.name) > 0 && isQualified(f.name))
+        .filter((f) => inputVal(f.name) !== 0 && isQualified(f.name))
         .map((f) => ({ ...f, value: inputVal(f.name) }));
     }
     if (target === 'cap_gain') {
@@ -330,7 +326,7 @@ function BoxLineDiagram({
         { name: 'long_term_capital_gains', label: 'Long-term capital gains', formLine: 'L12' },
         { name: 'qualified_dividend_income', label: 'Qualified dividends', formLine: 'L12' },
       ]
-        .filter((f) => inputVal(f.name) > 0)
+        .filter((f) => inputVal(f.name) !== 0)
         .map((f) => ({ ...f, value: inputVal(f.name) }));
     }
     // ti feeders — non-QBI income that flows into TI alongside the
@@ -340,7 +336,7 @@ function BoxLineDiagram({
       { name: 'taxable_interest_income', label: 'Interest', formLine: '1040 L2b' },
       { name: 'short_term_capital_gains', label: 'Short-term gains', formLine: 'Sch D' },
     ]
-      .filter((f) => inputVal(f.name) > 0)
+      .filter((f) => inputVal(f.name) !== 0)
       .map((f) => ({ ...f, value: inputVal(f.name) }));
   };
 
@@ -373,7 +369,12 @@ function BoxLineDiagram({
     .filter((f) => f.alwaysShow || f.value > 0);
   const w2 = inputVal('w2_wages_from_qualified_business');
   const ubiaVal = inputVal('unadjusted_basis_qualified_property');
-  const wageCap = Math.max(0.50 * w2, 0.25 * w2 + 0.025 * ubiaVal);
+  const wageRate = parameters?.w2_wages_rate ?? 0.50;
+  const altWageRate = parameters?.w2_wages_alt_rate ?? 0.25;
+  const propertyRate = parameters?.business_property_rate ?? 0.025;
+  const wageOnly = wageRate * w2;
+  const wageUbia = altWageRate * w2 + propertyRate * ubiaVal;
+  const wageCap = Math.max(wageOnly, wageUbia);
   const showWageCap = true; // always show the wage / UBIA cap path
 
   // §199A(b)(3)(B) phase-in: between threshold and threshold + length the
@@ -388,13 +389,11 @@ function BoxLineDiagram({
       : undefined;
   const inPhaseIn = reductionRate !== undefined && reductionRate > 0 && reductionRate < 1;
   const aboveRange = reductionRate !== undefined && reductionRate >= 1;
-  // The wage cap is "actually contributing" when the reduction is larger
-  // than what SSTB phase-out alone could explain (max SSTB reduction =
-  // 20% × SSTB QBI when applicable_rate hits 0). Below threshold this
-  // is always false, so the dashed cap edge stays hidden.
-  const sstbMaxPossibleReduction = 0.20 * Math.max(0, sstb);
+  // The simple wage-cap path applies to a single non-SSTB bucket.
+  const excess = Math.max(0, qbiComponentMax - wageCap);
   const wageCapActuallyBinds =
-    showWageCap && wageCap < qbiComponentMax && reductionFromCaps > sstbMaxPossibleReduction + 1;
+    sstb === 0 && qbiAdjustment <= -1 && reductionRate !== undefined &&
+    Math.abs(qbiAdjustment + excess * reductionRate) < 1;
 
   // Vertical space the feeder area needs (max stack height across columns).
   // Box height needs to clear both the label (y=18 baseline) and the value
@@ -505,8 +504,8 @@ function BoxLineDiagram({
       x: 90 + SHIFT,
       y: level2Y,
       w: BW,
-      h: meaningfulReduction && !showQbiAfterBox ? 68 : BH,
-      label: '20% × Total QBI',
+      h: meaningfulAdjustment && !showQbiAfterBox ? 68 : BH,
+      label: `${formatRate(rate)} × Total QBI`,
       value: qbiComponentMax,
       formLine: 'L5',
       kind: 'op',
@@ -516,11 +515,11 @@ function BoxLineDiagram({
       // qbi_comp_after box downstream (phase-in or above-range full
       // cap). Avoid double-display.
       subtitle:
-        meaningfulReduction && !showQbiAfterBox
-          ? `→ ${formatCurrency(businessComponents)} after caps`
+        meaningfulAdjustment && !showQbiAfterBox
+          ? `→ ${formatCurrency(businessComponents)} after adjustments`
           : undefined,
     },
-    { id: 'reit_ptp_comp', x: 330 + SHIFT, y: level2Y, w: BW, h: BH, label: '20% × REIT/PTP', value: reitPtpComponent, formLine: 'L9', kind: 'op' },
+    { id: 'reit_ptp_comp', x: 330 + SHIFT, y: level2Y, w: BW, h: BH, label: `${formatRate(rate)} × REIT/PTP`, value: reitPtpComponent, formLine: 'L9', kind: 'op' },
     { id: 'income_limit', x: INCOME_X + (INCOME_WIDTH - BW) / 2, y: level2Y, w: BW, h: BH, label: 'Income limit', value: incomeLimit, formLine: 'L14', kind: 'op', binds: incomeLimitBinds },
     // Level 3 — sum into QBI deduction
     {
@@ -535,16 +534,15 @@ function BoxLineDiagram({
       kind: 'op',
       binds: qbiDeductionBinds,
     },
-    // Level 4 — final min
-    // Center final_qbid between income_limit (left zone) and qbi_deduction
-    // (right zone) since it MIN's the two.
+    // Level 4 — final deduction
     {
       id: 'final_qbid',
       x: (INCOME_X + INCOME_WIDTH / 2 + 210 + SHIFT + BW / 2) / 2 - 90,
       y: level4Y,
       w: 180,
-      h: 60,
+      h: minimumApplies ? 70 : 60,
       label: 'Final QBID',
+      subtitle: minimumApplies ? '§199A(i) minimum applies' : undefined,
       value: finalQbid,
       formLine: 'L15',
       kind: 'final',
@@ -632,8 +630,6 @@ function BoxLineDiagram({
   // value. It connects to L10 with a dashed "caps" edge — the cap only
   // actually binds above the threshold, but surfacing it always lets
   // users see how their W-2 / UBIA inputs relate to the deduction.
-  const wageOnly = 0.50 * w2;
-  const wageUbia = 0.25 * w2 + 0.025 * ubiaVal;
   const wageOnlyWins = wageOnly >= wageUbia;
   if (showWageCap) {
     // Form 8995-A Part II breaks the wage cap into two explicit alternatives
@@ -645,8 +641,9 @@ function BoxLineDiagram({
         return wageCapActuallyBinds ? undefined : '(not binding here)';
       }
       if (reductionRate === 0) return '(TI below threshold)';
+      if (sstb !== 0) return '(on total inputs)';
       if (inPhaseIn) return undefined; // shown in dedicated phase-in box
-      if (aboveRange && wageCap < qbiComponentMax) return '(above range — full cap)';
+      if (aboveRange && wageCapActuallyBinds) return '(above range — full cap)';
       if (wageCap >= qbiComponentMax) return '(not binding here)';
       return undefined;
     })();
@@ -708,18 +705,12 @@ function BoxLineDiagram({
       subtitle: wageCapStatusLines,
     });
 
-    // Phase-in stack — three vertically stacked boxes that mirror
-    // Form 8995-A Part III line by line:
-    //   Excess        (L19 − L20): how much QBID exceeds the wage cap
-    //   Phase-in rate (L24/L26)  : (TI − threshold) / phase-in length
-    //   Reduction     (L25/L27)  : Excess × Phase-in rate
-    // The Reduction box's value is what gets subtracted from L5
-    // (qbi_comp_max), so the edge label there just reads "−$X".
+    // The filing-status phase-in rate also applies when the model must
+    // compute the adjustment separately for each QBI bucket.
     if (inPhaseIn && reductionRate !== undefined) {
-      const excess = Math.max(0, qbiComponentMax - wageCap);
       const excessY = level2Y + wageCapH + 24;
-      const phaseY = excessY + BH + 24;
-      boxes.push({
+      const phaseY = wageCapActuallyBinds ? excessY + BH + 24 : excessY;
+      if (wageCapActuallyBinds) boxes.push({
         id: 'phase_in_excess',
         x: WAGE_CAP_X,
         y: excessY,
@@ -783,6 +774,14 @@ function BoxLineDiagram({
     ...sstbFeeders.map((f) => ({ from: `feeder_${f.name}`, to: 'sstb' })),
     ...capGainFeeders.map((f) => ({ from: `feeder_${f.name}`, to: 'cap_gain' })),
     ...tiFeeders.map((f) => ({ from: `feeder_${f.name}`, to: 'ti' })),
+    ...(inputVal('short_term_capital_gains') < 0
+      ? [{ from: 'feeder_short_term_capital_gains', to: 'cap_gain', secondary: true }]
+      : []),
+    ...(sstb !== 0 && nonSstb !== 0
+      ? wageCapInputs.filter((f) => f.name.startsWith('sstb_')).map((f) => ({
+          from: `feeder_${f.name}`, to: 'qbi_deduction', secondary: true,
+        }))
+      : []),
     // Each QBI source income also flows into Taxable income. Single
     // feeder box, two outgoing arrows (one to its QBI bucket, one to
     // TI). The TI-bound arrow is rendered as a "secondary" edge —
@@ -808,23 +807,19 @@ function BoxLineDiagram({
     ),
     // Wage cap routing — feeders go through the 50% W-2 and
     // 25% W-2 + 2.5% UBIA alternative boxes (Form 8995-A L13 / L16)
-    // before merging at Wage cap (max). SSTB-allocable feeders bypass
-    // the alternatives since they only matter for per-bucket caps.
+    // before merging at Wage cap (max).
     ...(showWageCap
       ? [
           // Push 50% down and 25% up so the two labels don't stack on
           // top of each other where the curves emanate from the same
           // W-2 feeder.
-          { from: 'feeder_w2_wages_from_qualified_business', to: 'wage_alt_50', op: '× 50%', labelT: 0.7 } as DiagramEdge,
-          { from: 'feeder_w2_wages_from_qualified_business', to: 'wage_alt_25_ubia', op: '× 25%', labelT: 0.3 } as DiagramEdge,
-          ...(inputVal('unadjusted_basis_qualified_property') > 0
-            ? [{ from: 'feeder_unadjusted_basis_qualified_property', to: 'wage_alt_25_ubia', op: '+ × 2.5%' } as DiagramEdge]
+          { from: 'feeder_w2_wages_from_qualified_business', to: 'wage_alt_50', op: `× ${formatRate(wageRate)}`, labelT: 0.7 } as DiagramEdge,
+          { from: 'feeder_w2_wages_from_qualified_business', to: 'wage_alt_25_ubia', op: `× ${formatRate(altWageRate)}`, labelT: 0.3 } as DiagramEdge,
+          ...(inputVal('unadjusted_basis_qualified_property') !== 0
+            ? [{ from: 'feeder_unadjusted_basis_qualified_property', to: 'wage_alt_25_ubia', op: `+ × ${formatRate(propertyRate)}` } as DiagramEdge]
             : []),
           { from: 'wage_alt_50', to: 'wage_cap' } as DiagramEdge,
           { from: 'wage_alt_25_ubia', to: 'wage_cap', op: 'max' } as DiagramEdge,
-          ...wageCapInputs
-            .filter((f) => f.name.startsWith('sstb_'))
-            .map((f) => ({ from: `feeder_${f.name}`, to: 'wage_cap' } as DiagramEdge)),
           // Route the dashed cap path through Excess → Phase-in rate
           // when the filer is in the §199A(b)(3)(B) phase-in range so
           // the multiplication that produces the dollar reduction is
@@ -864,7 +859,7 @@ function BoxLineDiagram({
                 {
                   from: 'phase_in_rate',
                   to: 'qbi_comp_after',
-                  op: `−${formatCurrency(Math.max(0, qbiComponentMax - businessComponents))}`,
+                  op: `−${formatCurrency(-qbiAdjustment)}`,
                   exitSide: 'right',
                   enterSide: 'top',
                 } as DiagramEdge,
@@ -894,10 +889,10 @@ function BoxLineDiagram({
       to: 'ti_less_cg',
       op: netCapGain > 0 ? `−${formatCurrency(netCapGain)}` : '−',
     },
-    // First ops & REIT/PTP → ×20%
-    { from: 'total_qbi', to: 'qbi_comp_max', op: '×0.20' },
-    { from: 'reit_ptp', to: 'reit_ptp_comp', op: '×0.20' },
-    { from: 'ti_less_cg', to: 'income_limit', op: '×0.20' },
+    // First ops & REIT/PTP → deduction rates
+    { from: 'total_qbi', to: 'qbi_comp_max', op: `×${formatRate(rate)}` },
+    { from: 'reit_ptp', to: 'reit_ptp_comp', op: `×${formatRate(rate)}` },
+    { from: 'ti_less_cg', to: 'income_limit', op: `×${formatRate(rate)}` },
     // QBI components → QBI deduction (sum implied by the merge). When
     // the after-cap / after-phase-in box exists, route L5 through it
     // so the post-reduction value flows in instead of the raw L5.
@@ -908,12 +903,12 @@ function BoxLineDiagram({
         ]
       : [{ from: 'qbi_comp_max', to: 'qbi_deduction' } as DiagramEdge]),
     { from: 'reit_ptp_comp', to: 'qbi_deduction', op: 'Σ' },
-    // Final min
+    // Final deduction, including the minimum where it applies.
     // Both branches enter Final QBID from their respective sides so the
     // bezier doesn't overshoot — without side anchors, income_limit's
     // top-down curve dips into the Phase-in rate box.
     { from: 'qbi_deduction', to: 'final_qbid', exitSide: 'left', enterSide: 'right' },
-    { from: 'income_limit', to: 'final_qbid', op: 'MIN', exitSide: 'bottom', enterSide: 'left' },
+    { from: 'income_limit', to: 'final_qbid', op: minimumApplies ? undefined : 'MIN', exitSide: 'bottom', enterSide: 'left' },
   ];
 
   const boxById = (id: string) => boxes.find((b) => b.id === id)!;
@@ -1090,7 +1085,7 @@ function BoxLineDiagram({
                       y={b.y + 52 + i * 11}
                       textAnchor="middle"
                       fontSize="9"
-                      fill="#374151"
+                      fill={b.kind === 'final' ? 'white' : '#374151'}
                       fontWeight={400}
                       style={b.subtitleTooltip ? { cursor: 'help' } : undefined}
                       onClick={handleTooltipShow}
@@ -1128,8 +1123,8 @@ function BoxLineDiagram({
   );
 }
 
-function BreakdownStaged({ outputs }: { outputs: Outputs }) {
-  const stages = buildStages(outputs);
+function BreakdownStaged({ result }: { result: CalcResult }) {
+  const stages = buildStages(result);
   return (
     <div className="mb-6 space-y-4">
       <h2 className="text-sm font-semibold text-pe-text-primary">QBI computation breakdown</h2>
@@ -1151,7 +1146,7 @@ function BreakdownStaged({ outputs }: { outputs: Outputs }) {
           </div>
           <div className="divide-y divide-pe-gray-100">
             {stage.rows.map((row, idx) => {
-              const display = row.negative ? -Math.abs(row.value) : row.value;
+              const display = row.value;
               const isZero = row.value === 0;
               const dim = isZero && !row.emphasis;
               return (
@@ -1567,7 +1562,6 @@ export default function CalculatorView() {
 
         {(() => {
           const isStale = !result;
-          const displayOutputs: Outputs = result?.outputs ?? {};
           return (
             <div className="max-w-6xl mx-auto">
               {isStale ? (
@@ -1608,9 +1602,9 @@ export default function CalculatorView() {
                   </div>
 
                   {resultTab === 'breakdown' ? (
-                    <BreakdownStaged outputs={displayOutputs} />
+                    <BreakdownStaged result={result} />
                   ) : (
-                    <BoxLineDiagram outputs={displayOutputs} inputs={inputs} parameters={result?.parameters} />
+                    <BoxLineDiagram result={result} inputs={inputs} />
                   )}
                 </>
               )}
