@@ -386,13 +386,17 @@ function BoxLineDiagram({
       : undefined;
   const inPhaseIn = reductionRate !== undefined && reductionRate > 0 && reductionRate < 1;
   const aboveRange = reductionRate !== undefined && reductionRate >= 1;
+  // Phase-out can exclude an SSTB loss. The raw total is then an unreliable
+  // baseline for inferring how much the wage limit contributed.
+  const sstbLossMayPhaseOut = sstb < 0 && reductionRate !== 0;
   // The wage cap is "actually contributing" when the reduction is larger
   // than what SSTB phase-out alone could explain (max SSTB reduction =
   // 20% × SSTB QBI when applicable_rate hits 0). Below threshold this
   // is always false, so the dashed cap edge stays hidden.
   const sstbMaxPossibleReduction = 0.20 * Math.max(0, sstb);
   const wageCapActuallyBinds =
-    showWageCap && wageCap < qbiComponentMax && -businessAdjustment > sstbMaxPossibleReduction + 1;
+    showWageCap && !sstbLossMayPhaseOut &&
+    wageCap < qbiComponentMax && -businessAdjustment > sstbMaxPossibleReduction + 1;
 
   // Vertical space the feeder area needs (max stack height across columns).
   // Box height needs to clear both the label (y=18 baseline) and the value
@@ -636,6 +640,7 @@ function BoxLineDiagram({
     // them as their own boxes so users see the comparison upstream of the
     // max(). A small "max" annotation sits on the merge.
     const wageCapStatusLine: string | undefined = (() => {
+      if (sstbLossMayPhaseOut) return undefined;
       if (reductionRate === undefined) {
         return wageCapActuallyBinds ? undefined : '(not binding here)';
       }
@@ -710,7 +715,7 @@ function BoxLineDiagram({
     //   Reduction     (L25/L27)  : Excess × Phase-in rate
     // The Reduction box's value is what gets subtracted from L5
     // (qbi_comp_max), so the edge label there just reads "−$X".
-    if (inPhaseIn && reductionRate !== undefined) {
+    if (!sstbLossMayPhaseOut && inPhaseIn && reductionRate !== undefined) {
       const excess = Math.max(0, qbiComponentMax - wageCap);
       const excessY = level2Y + wageCapH + 24;
       const phaseY = excessY + BH + 24;
@@ -904,7 +909,9 @@ function BoxLineDiagram({
       : [{
           from: 'qbi_comp_max',
           to: 'qbi_deduction',
-          op: businessAdjustment >= 0.5 ? `+${formatCurrency(businessAdjustment)} SSTB` : undefined,
+          op: showBusinessAdjustment
+            ? `${businessAdjustment < 0 ? '−' : '+'}${formatCurrency(Math.abs(businessAdjustment))} adjustment`
+            : undefined,
         } as DiagramEdge]),
     { from: 'reit_ptp_comp', to: 'qbi_deduction', op: 'Σ' },
     // Final min
