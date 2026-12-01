@@ -93,15 +93,24 @@ def test_qbi_calculate_with_qbi_below_threshold():
     assert qbid < 50_000 * 0.20  # Not full 20% — SE tax deduction reduces QBI first
 
 
-def test_qbi_calculate_returns_parameters():
-    """Calculate response should include the parameter snapshot used."""
+def test_qbi_calculate_returns_parameters_and_section_199a_net_capital_gain():
+    """The response includes the parameter snapshot and the QBI cap input."""
     r = client.post(
         "/api/qbi/calculate",
-        json={"filing_status": "SINGLE", "year": 2025},
+        json={
+            "filing_status": "SINGLE",
+            "year": 2025,
+            "long_term_capital_gains": 2_000,
+            "short_term_capital_gains": -500,
+            "qualified_dividend_income": 1_000,
+        },
     )
     body = r.json()
     assert "parameters" in body
     assert body["parameters"]["max_rate"] == 0.20
+    assert body["errors"] == {}
+    assert body["outputs"]["section_199a_net_capital_gain"] == 2_500
+    assert body["outputs"]["adjusted_net_capital_gain"] == 2_500
 
 
 def _calc(**kwargs):
@@ -195,12 +204,23 @@ def test_qbi_calculate_filing_status_changes_phase_out_outcome():
     assert single["outputs"][QBID] < surviving["outputs"][QBID] < joint["outputs"][QBID]
 
 
-def test_qbi_calculate_negative_income_loss():
-    """A business loss yields zero QBID (no negative deduction)."""
+def test_qbi_calculate_current_year_business_losses():
+    """Business losses offset positive QBI and cannot make the QBID negative."""
     body = _calc(filing_status="SINGLE", self_employment_income=-50_000)
     assert body["errors"] == {}
     assert body["outputs"][QBID] == 0
     assert body["outputs"]["adjusted_gross_income"] < 0
+    assert body["outputs"]["qualified_business_income"] == -50_000
+
+    mixed = _calc(
+        filing_status="SINGLE",
+        partnership_s_corp_income=100_000,
+        sstb_self_employment_income=-20_000,
+    )
+    assert mixed["errors"] == {}
+    assert mixed["outputs"]["qualified_business_income"] == 100_000
+    assert mixed["outputs"]["sstb_qualified_business_income"] == -20_000
+    assert mixed["outputs"]["qbid_amount"] == 16_000
 
 
 def test_qbi_calculate_above_threshold_wage_limitation():

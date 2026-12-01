@@ -227,6 +227,11 @@ QBI_OUTPUTS = [
         "entity": "tax_unit",
     },
     {
+        "name": "section_199a_net_capital_gain",
+        "label": "Net Capital Gain for the QBI Deduction",
+        "entity": "tax_unit",
+    },
+    {
         "name": "self_employment_tax_ald_person",
         "label": "SE Tax Deduction (QBI reduction)",
         "entity": "person",

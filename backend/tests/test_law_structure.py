@@ -64,7 +64,7 @@ def test_reit_ptp_status_is_complete(structure):
 
 
 def test_loss_carryforward_still_missing(structure):
-    """qualified_business_income.py still uses max_(0, ...)."""
+    """Current-year loss netting does not provide a carryforward."""
     sec_c2 = next(s for s in structure.sections if s.id == "sec_c2_loss_carryover")
     assert sec_c2.status == ImplementationStatus.MISSING
 

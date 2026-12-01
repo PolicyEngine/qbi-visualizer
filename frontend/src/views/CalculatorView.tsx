@@ -147,7 +147,7 @@ function buildStages(outputs: Outputs): Stage[] {
   const sePension = num(outputs, 'self_employed_pension_contribution_ald_person');
   const qbidAmount = num(outputs, 'qbid_amount');
   const tiBefore = num(outputs, 'taxable_income_less_qbid');
-  const netCapGain = num(outputs, 'adjusted_net_capital_gain');
+  const netCapGain = outputs.section_199a_net_capital_gain ?? num(outputs, 'adjusted_net_capital_gain');
 
   // Form 8995 derived values
   const qbiComponentMax = 0.20 * Math.max(0, totalQbi); // L5 if no caps
@@ -196,7 +196,7 @@ function buildStages(outputs: Outputs): Stage[] {
       caption: 'Form 8995 Lines 11–15 / Form 8995-A Part IV',
       rows: [
         { name: 'taxable_income_less_qbid', label: 'Taxable income (before QBID)', formLine: 'Form 8995 L11', value: tiBefore },
-        { name: 'adjusted_net_capital_gain', label: 'Net capital gain + qualified dividends', formLine: 'Form 8995 L12', value: netCapGain },
+        { name: 'section_199a_net_capital_gain', label: 'Net capital gain + qualified dividends', formLine: 'Form 8995 L12', value: netCapGain },
         { label: 'TI − net capital gain', formLine: 'Form 8995 L13', value: tiLessCapGain },
         { label: '20% × (TI − net capital gain) = income limit', formLine: 'Form 8995 L14', value: incomeLimit },
         { label: 'Final QBID = min(QBI deduction, income limit)', formLine: 'Form 8995 L15', value: finalQbid, emphasis: true },
@@ -281,7 +281,7 @@ function BoxLineDiagram({
   const reitPtp = toNumber(inputs['qualified_reit_and_ptp_income']);
   const qbidAmount = num(outputs, 'qbid_amount');
   const tiBefore = num(outputs, 'taxable_income_less_qbid');
-  const netCapGain = num(outputs, 'adjusted_net_capital_gain');
+  const netCapGain = outputs.section_199a_net_capital_gain ?? num(outputs, 'adjusted_net_capital_gain');
 
   const qbiComponentMax = 0.20 * Math.max(0, totalQbi);
   const reitPtpComponent = 0.20 * Math.max(0, reitPtp);
