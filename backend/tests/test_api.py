@@ -222,6 +222,18 @@ def test_qbi_calculate_current_year_business_losses():
     assert mixed["outputs"]["sstb_qualified_business_income"] == -20_000
     assert mixed["outputs"]["qbid_amount"] == 16_000
 
+    above_range = _calc(
+        filing_status="SINGLE",
+        employment_income=400_000,
+        partnership_s_corp_income=100_000,
+        sstb_self_employment_income=-20_000,
+        w2_wages_from_qualified_business=100_000,
+    )
+    assert above_range["errors"] == {}
+    assert above_range["outputs"]["qualified_business_income"] == 100_000
+    assert above_range["outputs"]["sstb_qualified_business_income"] == -20_000
+    assert above_range["outputs"]["qbid_amount"] == 20_000
+
 
 def test_qbi_calculate_above_threshold_wage_limitation():
     """Above the fully-phased-in threshold, the W-2 wage limitation binds:

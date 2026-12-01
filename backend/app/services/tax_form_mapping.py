@@ -32,8 +32,8 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Total qualified business income or (loss)",
             description="Sum of QBI from all trades/businesses",
             status=ImplementationStatus.COMPLETE,
-            pe_variable="qualified_business_income",
-            pe_formula="sum(income_source × would_be_qualified) - qbi_deductions",
+            pe_variable="qualified_business_income + sstb_qualified_business_income",
+            pe_formula="Sum signed non-SSTB and SSTB QBI after allocable deductions",
             form_instructions="Combine the amounts from line 1, column (c)"
         ),
         FormLineMapping(
@@ -49,8 +49,8 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Total qualified business income",
             description="Line 2 + Line 3",
             status=ImplementationStatus.PARTIAL,
-            pe_variable="qualified_business_income",
-            pe_formula="gross_qbi - allocable_qbi_deductions",
+            pe_variable="qualified_business_income + sstb_qualified_business_income",
+            pe_formula="Sum signed current-year QBI across both business categories",
             gap_description="Missing carryforward component from Line 3",
             form_instructions="Add lines 2 and 3"
         ),
@@ -59,7 +59,7 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Qualified business income component",
             description="20% of Line 4 (if positive)",
             status=ImplementationStatus.COMPLETE,
-            pe_variable="qbid_amount",
+            pe_variable="qbid_amount (business component)",
             pe_formula="0.20 × max(0, net qualified business income) before any wage and property limits",
             form_instructions="Multiply line 4 by 20% (0.20). If line 4 is less than zero, enter -0-"
         ),

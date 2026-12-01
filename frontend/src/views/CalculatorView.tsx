@@ -156,10 +156,8 @@ function buildStages(outputs: Outputs): Stage[] {
   const incomeLimit = 0.20 * tiLessCapGain; // L14
   const finalQbid = Math.min(qbidAmount, incomeLimit); // L15
 
-  // Detect whether wage caps or SSTB phase-out reduced qbid_amount below
-  // 20% × Total QBI (plus the REIT/PTP component, which has no cap).
-  const unconstrainedQbi = qbiComponentMax + reitPtpComponent;
-  const reductionFromCaps = Math.max(0, unconstrainedQbi - qbidAmount);
+  // SSTB phase-out can raise the business component by excluding a loss.
+  const businessAdjustment = qbidAmount - reitPtpComponent - qbiComponentMax;
 
   return [
     {
@@ -179,11 +177,11 @@ function buildStages(outputs: Outputs): Stage[] {
     {
       id: 'qbi-components',
       title: 'QBI components (Form 8995 L5 + L9)',
-      caption: '20% applied to Total QBI and to REIT/PTP income; per-business wage/UBIA caps and SSTB phase-out reduce the QBI side above the threshold (Form 8995-A Part II/III)',
+      caption: '20% applied to Total QBI and to REIT/PTP income. The business component reflects SSTB eligibility and wage/UBIA limits.',
       rows: [
         { label: '20% × Total QBI (no limits)', formLine: 'Form 8995 L5', value: qbiComponentMax },
-        ...(reductionFromCaps > 0
-          ? [{ label: '− Wage/UBIA cap and SSTB phase-out (§199A(b)(2), (d)(3))', value: reductionFromCaps, negative: true } as StageRow]
+        ...(Math.abs(businessAdjustment) >= 0.5
+          ? [{ label: 'SSTB eligibility and wage/UBIA adjustment', value: businessAdjustment }]
           : []),
         { name: 'qualified_reit_and_ptp_income', label: 'Qualified REIT/PTP income', formLine: 'Form 8995 L6', value: reitPtp },
         { label: '20% × REIT/PTP = REIT/PTP component', formLine: 'Form 8995 L9', value: reitPtpComponent },
@@ -290,9 +288,9 @@ function BoxLineDiagram({
   const finalQbid = Math.min(qbidAmount, incomeLimit);
   const reitPtpComponentValue = reitPtpComponent;
   const businessComponents = Math.max(0, qbidAmount - reitPtpComponentValue);
-  const reductionFromCaps = Math.max(0, qbiComponentMax - businessComponents);
-  // Treat sub-dollar deltas as floating-point noise rather than a real cap.
-  const meaningfulReduction = reductionFromCaps >= 1;
+  const businessAdjustment = businessComponents - qbiComponentMax;
+  // The diagram displays values rounded to whole dollars.
+  const showBusinessAdjustment = Math.abs(businessAdjustment) >= 0.5;
   // Don't mark anything as binding when both candidates are zero.
   const hasOutputs = qbidAmount > 0 || incomeLimit > 0;
   const qbiDeductionBinds = hasOutputs && qbidAmount <= incomeLimit;
@@ -394,7 +392,7 @@ function BoxLineDiagram({
   // is always false, so the dashed cap edge stays hidden.
   const sstbMaxPossibleReduction = 0.20 * Math.max(0, sstb);
   const wageCapActuallyBinds =
-    showWageCap && wageCap < qbiComponentMax && reductionFromCaps > sstbMaxPossibleReduction + 1;
+    showWageCap && wageCap < qbiComponentMax && -businessAdjustment > sstbMaxPossibleReduction + 1;
 
   // Vertical space the feeder area needs (max stack height across columns).
   // Box height needs to clear both the label (y=18 baseline) and the value
@@ -505,19 +503,16 @@ function BoxLineDiagram({
       x: 90 + SHIFT,
       y: level2Y,
       w: BW,
-      h: meaningfulReduction && !showQbiAfterBox ? 68 : BH,
+      h: showBusinessAdjustment && !showQbiAfterBox ? 68 : BH,
       label: '20% × Total QBI',
       value: qbiComponentMax,
       formLine: 'L5',
       kind: 'op',
-      // When wage caps and/or SSTB phase-out trim the QBI side before it
-      // merges into QBI deduction, the post-cap value is shown either as
-      // a subtitle here (SSTB-only reduction cases) or as a dedicated
-      // qbi_comp_after box downstream (phase-in or above-range full
-      // cap). Avoid double-display.
+      // Show the adjusted business component here when the graph has no
+      // separate box for the wage limit.
       subtitle:
-        meaningfulReduction && !showQbiAfterBox
-          ? `→ ${formatCurrency(businessComponents)} after caps`
+        showBusinessAdjustment && !showQbiAfterBox
+          ? `→ ${formatCurrency(businessComponents)} adjusted`
           : undefined,
     },
     { id: 'reit_ptp_comp', x: 330 + SHIFT, y: level2Y, w: BW, h: BH, label: '20% × REIT/PTP', value: reitPtpComponent, formLine: 'L9', kind: 'op' },
@@ -906,7 +901,11 @@ function BoxLineDiagram({
           { from: 'qbi_comp_max', to: 'qbi_comp_after' } as DiagramEdge,
           { from: 'qbi_comp_after', to: 'qbi_deduction' } as DiagramEdge,
         ]
-      : [{ from: 'qbi_comp_max', to: 'qbi_deduction' } as DiagramEdge]),
+      : [{
+          from: 'qbi_comp_max',
+          to: 'qbi_deduction',
+          op: businessAdjustment >= 0.5 ? `+${formatCurrency(businessAdjustment)} SSTB` : undefined,
+        } as DiagramEdge]),
     { from: 'reit_ptp_comp', to: 'qbi_deduction', op: 'Σ' },
     // Final min
     // Both branches enter Final QBID from their respective sides so the
