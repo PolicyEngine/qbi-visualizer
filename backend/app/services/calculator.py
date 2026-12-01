@@ -227,6 +227,11 @@ QBI_OUTPUTS = [
         "entity": "tax_unit",
     },
     {
+        "name": "section_199a_net_capital_gain",
+        "label": "Net Capital Gain for the QBI Deduction",
+        "entity": "tax_unit",
+    },
+    {
         "name": "self_employment_tax_ald_person",
         "label": "SE Tax Deduction (QBI reduction)",
         "entity": "person",
@@ -294,10 +299,9 @@ def calculate(inputs: dict) -> dict:
             val = var_def["default"]
         person_vars[var_name] = {year: val}
 
-    # Build situation. Only JOINT gets a living spouse — a SURVIVING_SPOUSE
-    # files alone (their spouse died in a prior year) but still uses
-    # joint-level thresholds, which PolicyEngine applies from the explicit
-    # filing_status input below.
+    # Only JOINT includes a spouse in the situation. A qualifying surviving
+    # spouse files alone, and PolicyEngine uses the explicit filing status
+    # below to select the §199A threshold and phase-in range.
     is_joint = filing_status == "JOINT"
     members = ["you", "spouse"] if is_joint else ["you"]
 

@@ -18,8 +18,8 @@ import modal
 
 ROOT = Path(__file__).parent
 
-# policyengine-us pulls in numpy / pandas / numba / a fair amount of US
-# tax / benefit data. The image is large, so we let Modal cache it.
+# PolicyEngine ships US tax and benefit parameters and depends on NumPy
+# and pandas. The image is large, so we let Modal cache it.
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install(
@@ -31,11 +31,10 @@ image = (
         "slowapi>=0.1.9",
         # Pinned exactly: policyengine-us releases change tax parameters and
         # logic, so a floating floor would let deployed results drift between
-        # image rebuilds. policyengine-core is pinned alongside it because
-        # newer cores break 1.669.0 at variable-load time. Bump the pair
-        # deliberately (keep in sync with pyproject.toml).
-        "policyengine-us==1.669.0",
-        "policyengine-core==3.25.2",
+        # image rebuilds. Pin the tested core version alongside it and
+        # bump the pair deliberately (keep in sync with pyproject.toml).
+        "policyengine-us==2.155.5",
+        "policyengine-core==3.38.0",
     )
     .add_local_dir(ROOT / "app", remote_path="/root/app")
 )

@@ -1,5 +1,7 @@
 """End-to-end tests against the FastAPI app via TestClient."""
 
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -91,15 +93,24 @@ def test_qbi_calculate_with_qbi_below_threshold():
     assert qbid < 50_000 * 0.20  # Not full 20% — SE tax deduction reduces QBI first
 
 
-def test_qbi_calculate_returns_parameters():
-    """Calculate response should include the parameter snapshot used."""
+def test_qbi_calculate_returns_parameters_and_section_199a_net_capital_gain():
+    """The response includes the parameter snapshot and the QBI cap input."""
     r = client.post(
         "/api/qbi/calculate",
-        json={"filing_status": "SINGLE", "year": 2025},
+        json={
+            "filing_status": "SINGLE",
+            "year": 2025,
+            "long_term_capital_gains": 2_000,
+            "short_term_capital_gains": -500,
+            "qualified_dividend_income": 1_000,
+        },
     )
     body = r.json()
     assert "parameters" in body
     assert body["parameters"]["max_rate"] == 0.20
+    assert body["errors"] == {}
+    assert body["outputs"]["section_199a_net_capital_gain"] == 2_500
+    assert body["outputs"]["adjusted_net_capital_gain"] == 2_500
 
 
 def _calc(**kwargs):
@@ -109,25 +120,58 @@ def _calc(**kwargs):
     return r.json()
 
 
-# $250k QBI sits between the 2025 SINGLE ($197,300) and JOINT ($394,600)
-# phase-out thresholds, so filing status visibly changes the result.
+# At $250k of self-employment income, pre-QBID taxable income crosses the
+# 2025 QBI threshold for single filers and qualifying surviving spouses.
 PHASE_OUT_STRADDLING_INCOME = 250_000
 
 QBID = "qualified_business_income_deduction"
 
 
+# Values from PolicyEngine US 2.155.5's QBI phase_out/start.yaml and length.yaml.
+@pytest.mark.parametrize(
+    "year, standard_start, separate_start, joint_start, standard_length",
+    [
+        pytest.param(2024, 191_950, 191_950, 383_900, 50_000, id="2024"),
+        pytest.param(2025, 197_300, 197_300, 394_600, 50_000, id="2025"),
+        pytest.param(2026, 201_750, 201_775, 403_500, 75_000, id="2026"),
+    ],
+)
 @pytest.mark.parametrize(
     "filing_status",
     ["SINGLE", "JOINT", "SEPARATE", "HEAD_OF_HOUSEHOLD", "SURVIVING_SPOUSE"],
 )
-def test_qbi_calculate_simulation_applies_requested_filing_status(filing_status):
-    """The response echoes the *simulation's* filing_status output — it must
-    match the request for every supported status (regression for the bug
-    where HOH/SEPARATE computed as SINGLE and SURVIVING_SPOUSE as JOINT)."""
-    body = _calc(filing_status=filing_status, self_employment_income=50_000)
+def test_qbi_calculate_simulation_applies_requested_filing_status(
+    filing_status,
+    year,
+    standard_start,
+    separate_start,
+    joint_start,
+    standard_length,
+    caplog,
+):
+    """Read back the simulated filing status and its phase-out parameters."""
+    calculator_logger = "app.services.calculator"
+    with caplog.at_level(logging.ERROR, logger=calculator_logger):
+        body = _calc(
+            year=year, filing_status=filing_status, self_employment_income=50_000
+        )
+
+    calculator_errors = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == calculator_logger and record.levelno >= logging.ERROR
+    ]
+    assert not calculator_errors, calculator_errors
+    assert body["year"] == year
     assert body["filing_status"] == filing_status
     assert body["errors"] == {}
     assert body["outputs"][QBID] > 0
+    expected_start = {"JOINT": joint_start, "SEPARATE": separate_start}.get(
+        filing_status, standard_start
+    )
+    expected_length = standard_length * (2 if filing_status == "JOINT" else 1)
+    assert body["parameters"]["phase_out_start"] == expected_start
+    assert body["parameters"]["phase_out_length"] == expected_length
 
 
 def test_qbi_calculate_phase_out_params_differ_single_vs_joint():
@@ -140,9 +184,7 @@ def test_qbi_calculate_phase_out_params_differ_single_vs_joint():
 
 
 def test_qbi_calculate_filing_status_changes_phase_out_outcome():
-    """Same income straddling the SINGLE threshold: JOINT and SURVIVING_SPOUSE
-    (no living spouse, joint-level thresholds) get the full deduction, SINGLE
-    gets a phased-out one."""
+    """The wage limit phases in for SINGLE and SURVIVING_SPOUSE filers."""
     single = _calc(
         filing_status="SINGLE",
         self_employment_income=PHASE_OUT_STRADDLING_INCOME,
@@ -155,21 +197,54 @@ def test_qbi_calculate_filing_status_changes_phase_out_outcome():
         filing_status="SURVIVING_SPOUSE",
         self_employment_income=PHASE_OUT_STRADDLING_INCOME,
     )
-    # Surviving spouse files alone but uses joint thresholds — with a
-    # no-income spouse, the joint result matches exactly.
-    assert surviving["outputs"][QBID] == joint["outputs"][QBID]
-    assert surviving["outputs"][QBID] > single["outputs"][QBID]
-    assert surviving["parameters"]["phase_out_start"] == (
-        joint["parameters"]["phase_out_start_joint"]
-    )
+    # The 2025 Form 8995 instructions use the single QBI threshold and
+    # phase-in range for all returns other than married filing jointly.
+    assert surviving["parameters"]["phase_out_start"] == 197_300
+    assert surviving["parameters"]["phase_out_length"] == 50_000
+    assert single["outputs"][QBID] < surviving["outputs"][QBID] < joint["outputs"][QBID]
 
 
-def test_qbi_calculate_negative_income_loss():
-    """A business loss yields zero QBID (no negative deduction)."""
+def test_qbi_calculate_current_year_business_losses():
+    """Business losses offset positive QBI and cannot make the QBID negative."""
     body = _calc(filing_status="SINGLE", self_employment_income=-50_000)
     assert body["errors"] == {}
     assert body["outputs"][QBID] == 0
     assert body["outputs"]["adjusted_gross_income"] < 0
+    assert body["outputs"]["qualified_business_income"] == -50_000
+
+    mixed = _calc(
+        filing_status="SINGLE",
+        partnership_s_corp_income=100_000,
+        sstb_self_employment_income=-20_000,
+    )
+    assert mixed["errors"] == {}
+    assert mixed["outputs"]["qualified_business_income"] == 100_000
+    assert mixed["outputs"]["sstb_qualified_business_income"] == -20_000
+    assert mixed["outputs"]["qbid_amount"] == 16_000
+
+    above_range = _calc(
+        filing_status="SINGLE",
+        employment_income=400_000,
+        partnership_s_corp_income=100_000,
+        sstb_self_employment_income=-20_000,
+        w2_wages_from_qualified_business=100_000,
+    )
+    assert above_range["errors"] == {}
+    assert above_range["outputs"]["qualified_business_income"] == 100_000
+    assert above_range["outputs"]["sstb_qualified_business_income"] == -20_000
+    assert above_range["outputs"]["qbid_amount"] == 20_000
+
+    wage_limited = _calc(
+        filing_status="SINGLE",
+        employment_income=400_000,
+        partnership_s_corp_income=100_000,
+        sstb_self_employment_income=-90_000,
+        w2_wages_from_qualified_business=20_000,
+    )
+    assert wage_limited["errors"] == {}
+    assert wage_limited["outputs"]["qualified_business_income"] == 100_000
+    assert wage_limited["outputs"]["sstb_qualified_business_income"] == -90_000
+    assert wage_limited["outputs"]["qbid_amount"] == 10_000
 
 
 def test_qbi_calculate_above_threshold_wage_limitation():

@@ -86,7 +86,7 @@ def _build_section_a_allowance() -> LawSection:
                 unit="USD"
             ),
             InputVariable(
-                name="adjusted_net_capital_gain",
+                name="section_199a_net_capital_gain",
                 label="Net Capital Gains + Qualified Dividends",
                 unit="USD"
             ),
@@ -105,7 +105,7 @@ def _build_section_a_allowance() -> LawSection:
                 description="Calculate taxable income cap (excluding capital gains)",
                 formula="taxable_income_cap = 20% × MAX(0, taxable_income − net_capital_gain)",
                 formula_latex=r"\text{Cap} = 0.20 \times \max(0, \text{Taxable Income} - \text{Net Capital Gain})",
-                inputs=["taxable_income_less_qbid", "adjusted_net_capital_gain"],
+                inputs=["taxable_income_less_qbid", "section_199a_net_capital_gain"],
                 output="taxable_income_cap"
             ),
             ComputationStep(
@@ -117,7 +117,7 @@ def _build_section_a_allowance() -> LawSection:
                 output="pre_floor_qbid"
             ),
         ],
-        variables_used=["qualified_business_income_deduction", "taxable_income_less_qbid", "adjusted_net_capital_gain"],
+        variables_used=["qualified_business_income_deduction", "taxable_income_less_qbid", "section_199a_net_capital_gain"],
         github_url=f"{GITHUB_BASE}/policyengine_us/variables/gov/irs/income/taxable_income/deductions/qualified_business_income_deduction/qualified_business_income_deduction.py",
     )
 
@@ -420,16 +420,16 @@ def _build_section_c_qbi_definition() -> LawSection:
             ),
             ComputationStep(
                 id="step_c2",
-                description="Sum QBI-related deductions",
-                formula="qbi_deductions = SE_tax_ded + health_ins_ded + pension_ded",
+                description="Allocate QBI-related deductions by the non-SSTB share of positive gross QBI. The share is zero if neither category has positive QBI.",
+                formula="allocable_qbi_deductions = (SE_tax_ded + health_ins_ded + pension_ded) × non_sstb_share",
                 inputs=["self_employment_tax_ald_person", "self_employed_health_insurance_ald_person", "self_employed_pension_contribution_ald_person"],
-                output="qbi_deductions"
+                output="allocable_qbi_deductions"
             ),
             ComputationStep(
                 id="step_c3",
                 description="Calculate net QBI",
-                formula="qualified_business_income = MAX(0, gross_qbi - qbi_deductions)",
-                inputs=["gross_qbi", "qbi_deductions"],
+                formula="qualified_business_income = gross_qbi - allocable_qbi_deductions",
+                inputs=["gross_qbi", "allocable_qbi_deductions"],
                 output="qualified_business_income"
             ),
         ],
@@ -452,13 +452,13 @@ def _build_section_c2_loss_carryover() -> LawSection:
             text="If the net amount of qualified income, gain, deduction, and loss with respect to qualified trades or businesses of the taxpayer for any taxable year is less than zero, such amount shall be treated as a loss from a qualified trade or business in the succeeding taxable year."
         ),
         status=ImplementationStatus.MISSING,
-        status_notes="Loss carryforward is NOT implemented. Negative QBI is zeroed out instead of carried to next year.",
+        status_notes="PolicyEngine nets eligible QBI losses in the current year. Carryforward to a later year is unimplemented.",
         steps=[
             ComputationStep(
                 id="step_c2_1",
                 description="Check if QBI is negative",
                 formula="if net_qbi < 0: carry_to_next_year = net_qbi",
-                code_reference="⚠️ NOT IMPLEMENTED - current code uses MAX(0, qbi)"
+                code_reference="⚠️ Loss carryforward is unimplemented"
             ),
             ComputationStep(
                 id="step_c2_2",
@@ -816,28 +816,28 @@ def _build_adjacent_sections() -> list[AdjacentSection]:
             referenced_by=["199A(b)(1)(B)", "199A(e)(4)"]
         ),
 
-        # Section 1(h) - Capital Gains
+        # Section 1222(11) - Net Capital Gain
         AdjacentSection(
             id="sec_1_h",
-            section_number="§1(h)",
+            section_number="§1222(11)",
             title="Net Capital Gain Definition",
             description="Defines 'net capital gain' used in the taxable income cap calculation for QBID.",
             relevance_to_qbid="§199A(a) limits QBID to 20% of taxable income MINUS net capital gain. This ensures QBID doesn't benefit already-preferentially-taxed income.",
             legal_reference=LegalReference(
-                section="1(h)",
-                title="Maximum capital gains rate",
-                url="https://www.law.cornell.edu/uscode/text/26/1#h",
+                section="1222(11)",
+                title="Net capital gain",
+                url="https://www.law.cornell.edu/uscode/text/26/1222#11",
                 text="Net capital gain means the excess of net long-term capital gain for the taxable year over the net short-term capital loss for such year."
             ),
             status=ImplementationStatus.COMPLETE,
-            status_notes="Implemented via 'adjusted_net_capital_gain' variable.",
+            status_notes="PolicyEngine uses section_199a_net_capital_gain for the QBI income cap.",
             key_provisions=[
                 "Net capital gain = long-term gains minus short-term losses",
-                "Includes qualified dividends for rate purposes",
+                "Add qualified dividends for the §199A income cap under Treas. Reg. §1.199A-1(b)(3)",
                 "Excluded from the taxable income base for QBID cap calculation"
             ],
-            variables_used=["adjusted_net_capital_gain", "long_term_capital_gains", "short_term_capital_gains"],
-            github_url=f"{GITHUB_BASE}/policyengine_us/variables/gov/irs/income/taxable_income/adjusted_net_capital_gain.py",
+            variables_used=["section_199a_net_capital_gain", "long_term_capital_gains", "short_term_capital_gains", "qualified_dividend_income"],
+            github_url=f"{GITHUB_BASE}/policyengine_us/variables/gov/irs/income/taxable_income/deductions/qualified_business_income_deduction/section_199a_net_capital_gain.py",
             referenced_by=["199A(a)"]
         ),
 

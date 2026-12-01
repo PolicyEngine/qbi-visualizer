@@ -33,14 +33,20 @@ def test_form_8995_has_17_lines(response):
     assert len(form_8995.lines) == 17
 
 
-def test_reit_ptp_lines_marked_complete(response):
-    """Lines 6, 9, 10, 15 should be COMPLETE post-REIT/PTP wiring."""
+def test_form_8995_separates_business_and_reit_ptp_components(response):
+    """Form 8995 combines both QBI categories and adds REIT/PTP separately."""
     form_8995 = next(f for f in response.forms if f.form_number == "8995")
-    for line_no in ("6", "9", "10", "15"):
-        line = next(l for l in form_8995.lines if l.line_number == line_no)
-        assert line.status == ImplementationStatus.COMPLETE, (
-            f"Line {line_no} should be COMPLETE, got {line.status}"
+    lines = {line.line_number: line for line in form_8995.lines}
+    for line_no in ("2", "4"):
+        assert lines[line_no].pe_variable == (
+            "qualified_business_income + sstb_qualified_business_income"
         )
+    assert lines["5"].pe_variable == "qbid_amount (business component)"
+    for line_no in ("6", "9", "10", "15"):
+        line = lines[line_no]
+        assert (
+            line.status == ImplementationStatus.COMPLETE
+        ), f"Line {line_no} should be COMPLETE, got {line.status}"
 
 
 def test_form_8995a_part_iv_complete(response):

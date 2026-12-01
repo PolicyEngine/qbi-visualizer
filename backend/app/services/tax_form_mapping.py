@@ -32,8 +32,8 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Total qualified business income or (loss)",
             description="Sum of QBI from all trades/businesses",
             status=ImplementationStatus.COMPLETE,
-            pe_variable="qualified_business_income",
-            pe_formula="sum(income_source × would_be_qualified) - qbi_deductions",
+            pe_variable="qualified_business_income + sstb_qualified_business_income",
+            pe_formula="Sum signed non-SSTB and SSTB QBI after allocable deductions",
             form_instructions="Combine the amounts from line 1, column (c)"
         ),
         FormLineMapping(
@@ -41,7 +41,7 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Qualified business net (loss) carryforward from prior years",
             description="QBI losses carried forward from previous tax years",
             status=ImplementationStatus.MISSING,
-            gap_description="PE uses max(0, QBI) which zeros out losses. No carryforward tracking exists.",
+            gap_description="PolicyEngine does not track business losses carried into the current year.",
             form_instructions="Include the qualified portion of trade or business (loss) carryforward allowed in calculating taxable income"
         ),
         FormLineMapping(
@@ -49,8 +49,8 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Total qualified business income",
             description="Line 2 + Line 3",
             status=ImplementationStatus.PARTIAL,
-            pe_variable="qualified_business_income",
-            pe_formula="max(0, gross_qbi - deductions)",
+            pe_variable="qualified_business_income + sstb_qualified_business_income",
+            pe_formula="Sum signed current-year QBI across both business categories",
             gap_description="Missing carryforward component from Line 3",
             form_instructions="Add lines 2 and 3"
         ),
@@ -59,8 +59,8 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Qualified business income component",
             description="20% of Line 4 (if positive)",
             status=ImplementationStatus.COMPLETE,
-            pe_variable="qbid_amount",
-            pe_formula="0.20 × qualified_business_income",
+            pe_variable="qbid_amount (business component)",
+            pe_formula="0.20 × max(0, net qualified business income) before any wage and property limits",
             form_instructions="Multiply line 4 by 20% (0.20). If line 4 is less than zero, enter -0-"
         ),
         FormLineMapping(
@@ -122,8 +122,8 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Net capital gain",
             description="Net capital gain plus qualified dividends",
             status=ImplementationStatus.COMPLETE,
-            pe_variable="adjusted_net_capital_gain",
-            pe_formula="long_term_capital_gains - short_term_capital_losses + qualified_dividends",
+            pe_variable="section_199a_net_capital_gain",
+            pe_formula="max(0, min(Schedule D line 15, Schedule D line 16)) + qualified dividends",
             form_instructions="Form 1040 line 3a plus net capital gain from Schedule D"
         ),
         FormLineMapping(
@@ -131,7 +131,7 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Line 11 minus Line 12",
             description="Taxable income minus capital gains",
             status=ImplementationStatus.COMPLETE,
-            pe_formula="taxable_income_less_qbid - adjusted_net_capital_gain",
+            pe_formula="max(0, taxable_income_less_qbid - section_199a_net_capital_gain)",
             form_instructions="Subtract line 12 from line 11. If zero or less, enter -0-"
         ),
         FormLineMapping(
@@ -156,7 +156,7 @@ def build_form_8995_mapping() -> TaxFormMapping:
             line_label="Total qualified business (loss) carryforward",
             description="QBI loss to carry to next year (if Line 4 negative)",
             status=ImplementationStatus.MISSING,
-            gap_description="No loss carryforward tracking - losses are zeroed out",
+            gap_description="PolicyEngine does not track business losses carried into the next year.",
             form_instructions="Combine lines 2 and 3. If the result is less than zero, enter it as a positive"
         ),
         FormLineMapping(
@@ -314,15 +314,17 @@ def build_form_8995a_mapping() -> TaxFormMapping:
         schedule_name="Loss Netting and Carryforward",
         description="Net QBI losses across businesses and track carryforwards",
         who_must_file="Taxpayers with QBI losses in current or prior years",
-        status=ImplementationStatus.MISSING,
-        status_notes="PE uses max(0, QBI) which zeros out losses. No carryforward mechanism exists.",
+        status=ImplementationStatus.PARTIAL,
+        status_notes="PolicyEngine nets eligible current-year losses against positive QBI. Prior-year loss carryforwards are untracked.",
         lines=[
             FormLineMapping(
                 line_number="C-1",
                 line_label="Current year QBI loss",
                 description="Negative QBI from current year businesses",
-                status=ImplementationStatus.MISSING,
-                gap_description="Losses are zeroed, not tracked",
+                status=ImplementationStatus.PARTIAL,
+                pe_variable="qbid_amount",
+                pe_formula="Net eligible current-year losses against positive QBI before wage and property limits",
+                gap_description="PolicyEngine tracks income by person and business category rather than by individual business.",
                 form_instructions="Enter negative QBI amounts"
             ),
             FormLineMapping(
@@ -337,8 +339,10 @@ def build_form_8995a_mapping() -> TaxFormMapping:
                 line_number="C-3",
                 line_label="Loss allocation",
                 description="Proportionally allocate losses across profitable businesses",
-                status=ImplementationStatus.MISSING,
-                gap_description="No loss allocation algorithm",
+                status=ImplementationStatus.PARTIAL,
+                pe_variable="qbid_amount",
+                pe_formula="Multiply each positive QBI amount by the share remaining after current-year loss netting",
+                gap_description="Individual-business allocation and prior-year losses are untracked.",
                 form_instructions="Allocate losses proportionally"
             ),
         ],
@@ -441,7 +445,7 @@ def build_form_mapping_response() -> FormMappingResponse:
             "id": "loss_carryforward",
             "title": "QBI Loss Carryforward Not Implemented",
             "form_lines": "Form 8995 Lines 3, 7, 16, 17; Form 8995-A Schedule C",
-            "description": "PE uses max(0, QBI) which zeros out losses. Negative QBI should carry forward to reduce future years' deductions.",
+            "description": "PolicyEngine nets eligible current-year QBI losses. A net loss should also carry forward to reduce future years' deductions, which PolicyEngine does not track.",
             "impact": "Medium - affects taxpayers with business losses",
             "fix_complexity": "Medium - requires new state variables for multi-year tracking"
         },
