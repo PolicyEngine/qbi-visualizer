@@ -19,6 +19,8 @@ The frontend calls `/api/*`, which `frontend/next.config.ts` rewrites to the bac
 
 Prerequisites: Python 3.11–3.14, [bun](https://bun.sh).
 
+If you created `backend/venv` with Python 3.10, delete it before running `./start.sh`.
+
 Run `./start.sh` to set up and start both services, or start them manually:
 
 **Terminal 1 — backend:**

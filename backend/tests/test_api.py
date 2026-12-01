@@ -1,5 +1,7 @@
 """End-to-end tests against the FastAPI app via TestClient."""
 
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -116,20 +118,51 @@ PHASE_OUT_STRADDLING_INCOME = 250_000
 QBID = "qualified_business_income_deduction"
 
 
-@pytest.mark.parametrize("year", [2024, 2025, 2026])
+# Values from PolicyEngine US 2.155.5's QBI phase_out/start.yaml and length.yaml.
+@pytest.mark.parametrize(
+    "year, standard_start, separate_start, joint_start, standard_length",
+    [
+        pytest.param(2024, 191_950, 191_950, 383_900, 50_000, id="2024"),
+        pytest.param(2025, 197_300, 197_300, 394_600, 50_000, id="2025"),
+        pytest.param(2026, 201_750, 201_775, 403_500, 75_000, id="2026"),
+    ],
+)
 @pytest.mark.parametrize(
     "filing_status",
     ["SINGLE", "JOINT", "SEPARATE", "HEAD_OF_HOUSEHOLD", "SURVIVING_SPOUSE"],
 )
-def test_qbi_calculate_simulation_applies_requested_filing_status(filing_status, year):
-    """The response echoes the *simulation's* filing_status output — it must
-    match the request for every supported status (regression for the bug
-    where HOH/SEPARATE computed as SINGLE and SURVIVING_SPOUSE as JOINT)."""
-    body = _calc(year=year, filing_status=filing_status, self_employment_income=50_000)
+def test_qbi_calculate_simulation_applies_requested_filing_status(
+    filing_status,
+    year,
+    standard_start,
+    separate_start,
+    joint_start,
+    standard_length,
+    caplog,
+):
+    """Read back the simulated filing status and its phase-out parameters."""
+    calculator_logger = "app.services.calculator"
+    with caplog.at_level(logging.ERROR, logger=calculator_logger):
+        body = _calc(
+            year=year, filing_status=filing_status, self_employment_income=50_000
+        )
+
+    calculator_errors = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == calculator_logger and record.levelno >= logging.ERROR
+    ]
+    assert not calculator_errors, calculator_errors
     assert body["year"] == year
     assert body["filing_status"] == filing_status
     assert body["errors"] == {}
     assert body["outputs"][QBID] > 0
+    expected_start = {"JOINT": joint_start, "SEPARATE": separate_start}.get(
+        filing_status, standard_start
+    )
+    expected_length = standard_length * (2 if filing_status == "JOINT" else 1)
+    assert body["parameters"]["phase_out_start"] == expected_start
+    assert body["parameters"]["phase_out_length"] == expected_length
 
 
 def test_qbi_calculate_phase_out_params_differ_single_vs_joint():
