@@ -5,6 +5,7 @@ import logging
 from policyengine_us import Simulation
 
 from app.services import pe_parameters as pe
+from app.services.number_inputs import read_number_inputs
 
 logger = logging.getLogger(__name__)
 
@@ -341,6 +342,9 @@ def calculate(inputs: dict) -> dict:
             "members": ["you"],
         }
 
+    situation = read_number_inputs(
+        situation, Simulation.default_tax_benefit_system_instance
+    )
     sim = Simulation(situation=situation)
 
     # Compute all outputs. Failed variables are omitted from `outputs` and

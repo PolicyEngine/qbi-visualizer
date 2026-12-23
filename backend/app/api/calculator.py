@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.rate_limit import limiter
 from app.services import pe_parameters as pe
 from app.services.calculator import calculate, get_input_metadata, get_output_metadata
+from app.services.number_inputs import NumberInputError
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +105,8 @@ async def run_calculation(request: Request, payload: CalculateRequest):
         return calculate(payload.model_dump())
     except HTTPException:
         raise
+    except NumberInputError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     except ValueError:
         # Input-shaped failure that slipped past Pydantic validation.
         logger.exception("Invalid calculation input: %s", payload.model_dump())
