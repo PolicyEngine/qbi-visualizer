@@ -18,8 +18,9 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "slowapi>=0.1.9",
     # Pinned exactly so deployed tax results can't drift between installs;
-    # bump deliberately (keep in sync with modal_app.py).
-    "policyengine-us==1.669.0",
+    # bump deliberately (keep in sync with modal_requirements.txt). PyPI no
+    # longer lists 1.669.0, so this names the address of its wheel.
+    "policyengine-us @ https://files.pythonhosted.org/packages/d3/f7/a70e1e2c0abcc24acbce9da2b08d2ed506e76ebe0b4063305e0829890495/policyengine_us-1.669.0-py3-none-any.whl",
     # policyengine-us does not upper-bound core; newer cores break 1.669.0
     # ("mixes computation modes" on variable load). Pin the known-good pair.
     "policyengine-core==3.25.2",

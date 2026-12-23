@@ -22,21 +22,13 @@ ROOT = Path(__file__).parent
 # tax / benefit data. The image is large, so we let Modal cache it.
 image = (
     modal.Image.debian_slim(python_version="3.11")
-    .pip_install(
-        "fastapi>=0.104.0",
-        "uvicorn[standard]>=0.24.0",
-        "pydantic>=2.0.0",
-        "pydantic-settings>=2.0.0",
-        "python-dotenv>=1.0.0",
-        "slowapi>=0.1.9",
-        # Pinned exactly: policyengine-us releases change tax parameters and
-        # logic, so a floating floor would let deployed results drift between
-        # image rebuilds. policyengine-core is pinned alongside it because
-        # newer cores break 1.669.0 at variable-load time. Bump the pair
-        # deliberately (keep in sync with pyproject.toml).
-        "policyengine-us==1.669.0",
-        "policyengine-core==3.25.2",
-    )
+    # Every package is pinned exactly: policyengine-us releases change tax
+    # parameters and logic, so a floating floor would let deployed results
+    # drift between image rebuilds. policyengine-core is pinned alongside it
+    # because newer cores break 1.669.0 at variable-load time. Bump the pair
+    # deliberately (keep in sync with pyproject.toml). PyPI no longer lists
+    # policyengine-us 1.669.0, so the file names the address of its wheel.
+    .pip_install_from_requirements(str(ROOT / "modal_requirements.txt"))
     .add_local_dir(ROOT / "app", remote_path="/root/app")
 )
 

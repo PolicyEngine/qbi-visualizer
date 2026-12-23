@@ -2,8 +2,11 @@
 
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -24,6 +27,21 @@ app = FastAPI(
 # In-app rate limiting (keyed by client IP) — works locally and on Modal.
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.exception_handler(RequestValidationError)
+async def refuse_request(request: Request, error: RequestValidationError):
+    """FastAPI's own 422, without the inputs when JSON can't hold one of them,
+    such as NaN."""
+    try:
+        return await request_validation_exception_handler(request, error)
+    except ValueError:
+        detail = [
+            {key: item[key] for key in ("type", "loc", "msg")}
+            for item in error.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": detail})
+
 
 # Add CORS middleware. No credentials: nothing uses cookies or auth headers.
 app.add_middleware(
