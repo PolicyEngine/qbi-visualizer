@@ -14,4 +14,4 @@
 export const BASE_PATH = '/us/qbi-calculator';
 
 export const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL ?? 'https://qbi-visualizer.vercel.app';
+  process.env.NEXT_PUBLIC_SITE_URL ?? 'https://policyengine.org';
