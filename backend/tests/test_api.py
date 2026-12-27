@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services import pe_parameters as pe
 
 client = TestClient(app)
 
@@ -140,9 +141,7 @@ def test_qbi_calculate_phase_out_params_differ_single_vs_joint():
 
 
 def test_qbi_calculate_filing_status_changes_phase_out_outcome():
-    """Same income straddling the SINGLE threshold: JOINT and SURVIVING_SPOUSE
-    (no living spouse, joint-level thresholds) get the full deduction, SINGLE
-    gets a phased-out one."""
+    """JOINT gets a larger deduction and SURVIVING_SPOUSE uses its own phase-out."""
     single = _calc(
         filing_status="SINGLE",
         self_employment_income=PHASE_OUT_STRADDLING_INCOME,
@@ -155,12 +154,18 @@ def test_qbi_calculate_filing_status_changes_phase_out_outcome():
         filing_status="SURVIVING_SPOUSE",
         self_employment_income=PHASE_OUT_STRADDLING_INCOME,
     )
-    # Surviving spouse files alone but uses joint thresholds — with a
-    # no-income spouse, the joint result matches exactly.
-    assert surviving["outputs"][QBID] == joint["outputs"][QBID]
+    assert joint["outputs"][QBID] > single["outputs"][QBID]
     assert surviving["outputs"][QBID] > single["outputs"][QBID]
-    assert surviving["parameters"]["phase_out_start"] == (
-        joint["parameters"]["phase_out_start_joint"]
+    start = pe.qbi_threshold("SURVIVING_SPOUSE")
+    length = pe.qbi_phase_out_length("SURVIVING_SPOUSE")
+    assert surviving["parameters"]["phase_out_start"] == start
+    assert surviving["parameters"]["phase_out_length"] == length
+    outputs = surviving["outputs"]
+    taxable_before = outputs["taxable_income_less_qbid"]
+    reduction = min(1, max(0, taxable_before - start) / length)
+    uncapped = 0.20 * outputs["qualified_business_income"] * (1 - reduction)
+    assert outputs[QBID] == pytest.approx(
+        min(uncapped, 0.20 * taxable_before), abs=0.02
     )
 
 
@@ -192,6 +197,7 @@ def test_qbi_calculate_above_threshold_wage_limitation():
         {"filing_status": "single"},
         {"state_code": "ZZ"},
         {"year": 2017},
+        {"year": 2036},
         {"year": 2050},
         {"self_employment_income": 1e12},
         {"employment_income": -1e12},
@@ -200,3 +206,14 @@ def test_qbi_calculate_above_threshold_wage_limitation():
 def test_qbi_calculate_invalid_input_returns_422(bad_field):
     r = client.post("/api/qbi/calculate", json={"year": 2025, **bad_field})
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_qbi_calculate_nonfinite_money_returns_422(amount):
+    response = client.post(
+        "/api/qbi/calculate",
+        content=f'{{"self_employment_income": {amount}}}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"][0]["loc"] == ["body", "self_employment_income"]
