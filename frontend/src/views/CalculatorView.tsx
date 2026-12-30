@@ -282,7 +282,7 @@ interface DiagramEdge {
   labelT?: number;
 }
 
-function BoxLineDiagram({ result, inputs }: { result: CalcResult; inputs: Record<string, unknown> }) {
+export function BoxLineDiagram({ result, inputs }: { result: CalcResult; inputs: Record<string, unknown> }) {
   const { parameters } = result;
   const {
     nonSstb, sstb, totalQbi, reitPtp, qbidAmount, tiBefore, netCapGain, rate,
@@ -348,7 +348,7 @@ function BoxLineDiagram({ result, inputs }: { result: CalcResult; inputs: Record
   // Wage / UBIA cap area (§199A(b)(2)(B)). Each input has a FIXED grid
   // position (col 0 = wages, col 1 = property; row 0 = total, row 1 =
   // SSTB allocable) so users see consistent placement across edits.
-  // Only W-2 wages renders by default; the others appear when non-zero.
+  // W-2 wages always render. The other inputs appear only when positive.
   // If the right column has no entries, the grid collapses to one
   // column to avoid an empty half.
   type WageInput = {
@@ -815,7 +815,7 @@ function BoxLineDiagram({ result, inputs }: { result: CalcResult; inputs: Record
           // W-2 feeder.
           { from: 'feeder_w2_wages_from_qualified_business', to: 'wage_alt_50', op: `× ${formatRate(wageRate)}`, labelT: 0.7 } as DiagramEdge,
           { from: 'feeder_w2_wages_from_qualified_business', to: 'wage_alt_25_ubia', op: `× ${formatRate(altWageRate)}`, labelT: 0.3 } as DiagramEdge,
-          ...(inputVal('unadjusted_basis_qualified_property') !== 0
+          ...(wageCapInputs.some((f) => f.name === 'unadjusted_basis_qualified_property')
             ? [{ from: 'feeder_unadjusted_basis_qualified_property', to: 'wage_alt_25_ubia', op: `+ × ${formatRate(propertyRate)}` } as DiagramEdge]
             : []),
           { from: 'wage_alt_50', to: 'wage_cap' } as DiagramEdge,
@@ -1008,6 +1008,8 @@ function BoxLineDiagram({ result, inputs }: { result: CalcResult; inputs: Record
                 strokeDasharray={isConstraint ? '5 4' : undefined}
                 fill="none"
                 markerEnd={marker}
+                data-from={e.from}
+                data-to={e.to}
                 opacity={isFinalEdge ? 1 : isSecondary ? 0.6 : 0.85}
               />
               {e.op && (() => {
@@ -1048,7 +1050,7 @@ function BoxLineDiagram({ result, inputs }: { result: CalcResult; inputs: Record
           const valueColor = b.kind === 'final' ? '#FFFFFF' : b.binds ? '#319795' : '#000000';
           const subColor = b.kind === 'final' ? '#B2F5EA' : '#374151';
           return (
-            <g key={b.id}>
+            <g key={b.id} data-box={b.id}>
               <rect
                 x={b.x}
                 y={b.y}
@@ -1123,7 +1125,7 @@ function BoxLineDiagram({ result, inputs }: { result: CalcResult; inputs: Record
   );
 }
 
-function BreakdownStaged({ result }: { result: CalcResult }) {
+export function BreakdownStaged({ result }: { result: CalcResult }) {
   const stages = buildStages(result);
   return (
     <div className="mb-6 space-y-4">
