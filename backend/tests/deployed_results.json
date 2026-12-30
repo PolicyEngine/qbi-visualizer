@@ -1,0 +1,207 @@
+[
+  {
+    "request": {
+      "year": 2025,
+      "filing_status": "SINGLE",
+      "state_code": "TX",
+      "self_employment_income": 100000
+    },
+    "response": {
+      "outputs": {
+        "qualified_business_income_deduction": 15437.05,
+        "qualified_business_income": 92935.23,
+        "sstb_qualified_business_income": 0.0,
+        "qualified_reit_and_ptp_income": 0.0,
+        "qbid_amount": 18587.04,
+        "taxable_income_less_qbid": 77185.23,
+        "adjusted_net_capital_gain": 0.0,
+        "self_employment_tax_ald_person": 7064.77,
+        "self_employed_health_insurance_ald_person": 0.0,
+        "self_employed_pension_contribution_ald_person": 0.0,
+        "adjusted_gross_income": 92935.23,
+        "taxable_income": 61748.18,
+        "income_tax_before_credits": 8498.6
+      },
+      "errors": {},
+      "parameters": {
+        "max_rate": 0.2,
+        "w2_wages_rate": 0.5,
+        "w2_wages_alt_rate": 0.25,
+        "business_property_rate": 0.025,
+        "phase_out_start_single": 197300.0,
+        "phase_out_start_joint": 394600.0,
+        "phase_out_length_single": 50000.0,
+        "phase_out_length_joint": 100000.0,
+        "phase_out_start": 197300.0,
+        "phase_out_length": 50000.0
+      },
+      "year": 2025,
+      "filing_status": "SINGLE"
+    }
+  },
+  {
+    "request": {
+      "year": 2026,
+      "filing_status": "JOINT",
+      "state_code": "TX",
+      "self_employment_income": 60000,
+      "employment_income": 90000
+    },
+    "response": {
+      "outputs": {
+        "qualified_business_income_deduction": 11152.23,
+        "qualified_business_income": 55761.14,
+        "sstb_qualified_business_income": 0.0,
+        "qualified_reit_and_ptp_income": 0.0,
+        "qbid_amount": 11152.23,
+        "taxable_income_less_qbid": 113561.14,
+        "adjusted_net_capital_gain": 0.0,
+        "self_employment_tax_ald_person": 4238.86,
+        "self_employed_health_insurance_ald_person": 0.0,
+        "self_employed_pension_contribution_ald_person": 0.0,
+        "adjusted_gross_income": 145761.14,
+        "taxable_income": 102408.91,
+        "income_tax_before_credits": 11953.96
+      },
+      "errors": {},
+      "parameters": {
+        "max_rate": 0.2,
+        "w2_wages_rate": 0.5,
+        "w2_wages_alt_rate": 0.25,
+        "business_property_rate": 0.025,
+        "phase_out_start_single": 201750.0,
+        "phase_out_start_joint": 403500.0,
+        "phase_out_length_single": 75000.0,
+        "phase_out_length_joint": 150000.0,
+        "phase_out_start": 403500.0,
+        "phase_out_length": 150000.0
+      },
+      "year": 2026,
+      "filing_status": "JOINT"
+    }
+  },
+  {
+    "request": {
+      "year": 2026,
+      "filing_status": "JOINT",
+      "state_code": "TX",
+      "partnership_s_corp_income": 600000,
+      "w2_wages_from_qualified_business": 200000,
+      "unadjusted_basis_qualified_property": 500000
+    },
+    "response": {
+      "outputs": {
+        "qualified_business_income_deduction": 100000.0,
+        "qualified_business_income": 600000.0,
+        "sstb_qualified_business_income": 0.0,
+        "qualified_reit_and_ptp_income": 0.0,
+        "qbid_amount": 100000.0,
+        "taxable_income_less_qbid": 567800.0,
+        "adjusted_net_capital_gain": 0.0,
+        "self_employment_tax_ald_person": 0.0,
+        "self_employed_health_insurance_ald_person": 0.0,
+        "self_employed_pension_contribution_ald_person": 0.0,
+        "adjusted_gross_income": 600000.0,
+        "taxable_income": 467800.0,
+        "income_tax_before_credits": 102608.0
+      },
+      "errors": {},
+      "parameters": {
+        "max_rate": 0.2,
+        "w2_wages_rate": 0.5,
+        "w2_wages_alt_rate": 0.25,
+        "business_property_rate": 0.025,
+        "phase_out_start_single": 201750.0,
+        "phase_out_start_joint": 403500.0,
+        "phase_out_length_single": 75000.0,
+        "phase_out_length_joint": 150000.0,
+        "phase_out_start": 403500.0,
+        "phase_out_length": 150000.0
+      },
+      "year": 2026,
+      "filing_status": "JOINT"
+    }
+  },
+  {
+    "request": {
+      "year": 2026,
+      "filing_status": "HEAD_OF_HOUSEHOLD",
+      "state_code": "TX",
+      "rental_income": 30000,
+      "long_term_capital_gains": 20000,
+      "employment_income": 50000
+    },
+    "response": {
+      "outputs": {
+        "qualified_business_income_deduction": 6000.0,
+        "qualified_business_income": 30000.0,
+        "sstb_qualified_business_income": 0.0,
+        "qualified_reit_and_ptp_income": 0.0,
+        "qbid_amount": 6000.0,
+        "taxable_income_less_qbid": 75850.0,
+        "adjusted_net_capital_gain": 20000.0,
+        "self_employment_tax_ald_person": 0.0,
+        "self_employed_health_insurance_ald_person": 0.0,
+        "self_employed_pension_contribution_ald_person": 0.0,
+        "adjusted_gross_income": 100000.0,
+        "taxable_income": 69850.0,
+        "income_tax_before_credits": 6175.5
+      },
+      "errors": {},
+      "parameters": {
+        "max_rate": 0.2,
+        "w2_wages_rate": 0.5,
+        "w2_wages_alt_rate": 0.25,
+        "business_property_rate": 0.025,
+        "phase_out_start_single": 201750.0,
+        "phase_out_start_joint": 403500.0,
+        "phase_out_length_single": 75000.0,
+        "phase_out_length_joint": 150000.0,
+        "phase_out_start": 201750.0,
+        "phase_out_length": 75000.0
+      },
+      "year": 2026,
+      "filing_status": "HEAD_OF_HOUSEHOLD"
+    }
+  },
+  {
+    "request": {
+      "year": 2035,
+      "filing_status": "SINGLE",
+      "state_code": "CA",
+      "self_employment_income": 400000
+    },
+    "response": {
+      "outputs": {
+        "qualified_business_income_deduction": 400.0,
+        "qualified_business_income": 378870.91,
+        "sstb_qualified_business_income": 0.0,
+        "qualified_reit_and_ptp_income": 0.0,
+        "qbid_amount": 0.0,
+        "taxable_income_less_qbid": 359520.91,
+        "adjusted_net_capital_gain": 0.0,
+        "self_employment_tax_ald_person": 21129.1,
+        "self_employed_health_insurance_ald_person": 0.0,
+        "self_employed_pension_contribution_ald_person": 0.0,
+        "adjusted_gross_income": 378870.91,
+        "taxable_income": 359120.91,
+        "income_tax_before_credits": 88077.82
+      },
+      "errors": {},
+      "parameters": {
+        "max_rate": 0.2,
+        "w2_wages_rate": 0.5,
+        "w2_wages_alt_rate": 0.25,
+        "business_property_rate": 0.025,
+        "phase_out_start_single": 243000.0,
+        "phase_out_start_joint": 486000.0,
+        "phase_out_length_single": 75000.0,
+        "phase_out_length_joint": 150000.0,
+        "phase_out_start": 243000.0,
+        "phase_out_length": 75000.0
+      },
+      "year": 2035,
+      "filing_status": "SINGLE"
+    }
+  }
+]

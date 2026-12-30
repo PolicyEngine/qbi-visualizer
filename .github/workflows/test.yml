@@ -23,6 +23,8 @@ jobs:
       - name: Install backend
         run: |
           python -m pip install --upgrade pip
+          # What the deployed backend runs, then the test tools.
+          pip install -r modal_requirements.txt
           pip install -e .[dev]
 
       - name: Run pytest
